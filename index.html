@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Diákcsoport segéd — keverés / csoportosítás / sorsolás</title>
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --accent:#7dd3fc; --muted:#94a3b8; --glass:rgba(255,255,255,0.03);
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;background:
+    linear-gradient(180deg,#051029 0%, #081526 50%, #08101a 100%);color:#e6eef6}
+  .container{max-width:980px;margin:28px auto;padding:20px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6);}
+  h1{margin:0 0 8px;font-size:20px}
+  p.lead{margin:0 0 18px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+  .card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 4px 18px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.02)}
+  textarea{width:100%;min-height:240px;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit;resize:vertical}
+  label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .btn{background:linear-gradient(180deg,#0b1623,#07101a);border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:8px;color:var(--accent);cursor:pointer;font-weight:600}
+  .btn.secondary{color:var(--muted);background:transparent;border:1px dashed rgba(255,255,255,0.03)}
+  .result{white-space:pre-wrap;font-family:monospace;background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;margin-top:10px;min-height:80px;overflow:auto}
+  .small{font-size:13px;color:var(--muted)}
+  input[type=number]{width:84px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+  .group{margin-top:10px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.01);border:1px solid rgba(255,255,255,0.02)}
+  .group h3{margin:0 0 8px;font-size:14px;color:var(--accent)}
+  .copy{margin-left:8px;padding:6px 8px;border-radius:6px;background:transparent;border:1px solid rgba(255,255,255,0.03);color:var(--muted);cursor:pointer}
+  footer{margin-top:14px;color:var(--muted);font-size:12px;text-align:center}
+  @media (max-width:900px){.grid{grid-template-columns:1fr;}.container{margin:12px}}
+</style>
+</head>
+<body>
+  <div class="container card" role="main" aria-labelledby="title">
+    <h1 id="title">Diákcsoport segéd — keverés · csoportosítás · sorsolás</h1>
+    <p class="lead">Illeszd be a diákok neveit (minden név új sorba). Használd a gombokat: véletlenszerű sorrend, csoportok létrehozása vagy egy diák kisorsolása.</p>
+
+    <div class="grid">
+      <!-- bal oszlop: bemenet és műveletek -->
+      <div>
+        <div class="card" aria-label="Bemenet">
+          <label for="names">Diákok (egy név soronként)</label>
+          <textarea id="names" placeholder="Pl.:&#10;Kovács Anna&#10;Szabó Péter&#10;Nagy Júlia"></textarea>
+          <div class="controls" style="margin-top:12px">
+            <button class="btn" id="shuffleBtn" title="Véletlenszerű sorrend">Névlista keverése</button>
+            <button class="btn" id="groupsBtn" title="Véletlen csoportok">Csoportalakítás</button>
+            <button class="btn" id="drawBtn" title="Egy tanuló kisorsolása">Egy tanuló sorsolása</button>
+            <button class="btn secondary" id="clearBtn" title="Törli a mezőt">Törlés</button>
+          </div>
+
+          <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+            <label class="small" for="groupCount">Csoportok száma</label>
+            <input type="number" id="groupCount" min="1" value="3" />
+            <label class="small" for="minSize" style="margin-left:6px">Min. méret (opcionális)</label>
+            <input type="number" id="minSize" min="1" style="width:84px" placeholder="—" />
+            <button class="btn secondary" id="balancedBtn" title="Egyenletes elosztás">Egyenletes elosztás</button>
+          </div>
+
+          <div style="margin-top:10px" class="small">Megjegyzés: üres sorok figyelmen kívül lesznek. A "Min. méret" megadása esetén próbál a rendszer legalább ekkora csoportokat készíteni (ha lehetséges).</div>
+        </div>
+
+        <div class="card" style="margin-top:14px" aria-live="polite">
+          <label>Utolsó sorsolás / eredmény</label>
+          <div id="lastResult" class="result" aria-atomic="true">Itt jelennek meg az eredmények.</div>
+          <div style="margin-top:8px">
+            <button class="btn" id="copyResult">Eredmény másolása</button>
+            <button class="btn secondary" id="downloadTxt">Eredmény letöltése (.txt)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- jobb oszlop: előnézet / csoportok -->
+      <div>
+        <div class="card" aria-label="Csoportok">
+          <label>Generált csoportok</label>
+          <div id="groupsArea" class="result" style="min-height:300px">A csoportok itt jelennek meg.</div>
+          <div style="margin-top:10px;display:flex;justify-content:space-between;gap:8px">
+            <button class="btn" id="regenerateBtn" title="Ujrasorsolás ugyanazokkal a beállításokkal">Újra (ugyanazokkal)</button>
+            <button class="btn secondary" id="copyGroups">Csoportok másolása</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <label>Kisorsolt tanuló (gyors)</label>
+          <div id="quickDraw" class="result" style="min-height:86px;display:flex;align-items:center;justify-content:center;font-size:18px">—</div>
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <button class="btn" id="drawAgain">Újra sorsol</button>
+            <button class="btn secondary" id="celebrate" title="Játssz egy kis animációt">🎉</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer>Egyszerű, offline megoldás — minden művelet a böngészőben fut.</footer>
+  </div>
+
+<script>
+/* ----- Segédfüggvények ----- */
+function parseNames(text){
+  return text.split(/\\r?\\n/)
+    .map(s => s.trim())
+    .filter(s => s.length>0);
+}
+function shuffleArray(a){
+  // Fisher–Yates shuffle (kryptográfiailag nem biztonságos, de jó véletlenséghez)
+  for(let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+function formatList(arr){ return arr.map((x,i)=> (i+1)+'. '+x).join('\\n'); }
+
+/* ----- DOM ----- */
+const namesEl = document.getElementById('names');
+const shuffleBtn = document.getElementById('shuffleBtn');
+const groupsBtn = document.getElementById('groupsBtn');
+const drawBtn = document.getElementById('drawBtn');
+const clearBtn = document.getElementById('clearBtn');
+const groupCountEl = document.getElementById('groupCount');
+const minSizeEl = document.getElementById('minSize');
+const balancedBtn = document.getElementById('balancedBtn');
+const lastResult = document.getElementById('lastResult');
+const groupsArea = document.getElementById('groupsArea');
+const copyResult = document.getElementById('copyResult');
+const copyGroups = document.getElementById('copyGroups');
+const downloadTxt = document.getElementById('downloadTxt');
+const regenerateBtn = document.getElementById('regenerateBtn');
+const quickDraw = document.getElementById('quickDraw');
+const drawAgain = document.getElementById('drawAgain');
+const celebrate = document.getElementById('celebrate');
+
+let lastGroups = null; // a legutóbbi csoportalakítás tárolása
+let lastSettings = null;
+
+/* ----- Események ----- */
+shuffleBtn.addEventListener('click', () => {
+  const names = parseNames(namesEl.value);
+  if(!names.length){ alert('Adj meg legalább egy nevet.'); return; }
+  const shuffled = shuffleArray([...names]);
+  namesEl.value = shuffled.join('\\n');
+  lastResult.textContent = 'A névlista sikeresen összekeverve ('+shuffled.length+' név).';
+});
+
+groupsBtn.addEventListener('click', () => {
+  const names = parseNames(namesEl.value);
+  if(!names.length){ alert('Adj meg legalább egy nevet.'); return; }
+  const k = parseInt(groupCountEl.value) || 1;
+  if(k < 1){ alert('A csoportszám legalább 1 kell legyen.'); return; }
+  const minSize = parseInt(minSizeEl.value) || 0;
+  const balanced = balancedBtn.classList.contains('active');
+  const {groups, settings} = makeGroups(names, k, minSize, balanced);
+  lastGroups = groups;
+  lastSettings = settings;
+  displayGroups(groups);
+  lastResult.textContent = 'Csoportok létrehozva — ' + groups.length + ' csoport.';
+});
+
+drawBtn.addEventListener('click', () => {
+  const names = parseNames(namesEl.value);
+  if(!names.length){ alert('Adj meg legalább egy nevet.'); return; }
+  const pick = names[Math.floor(Math.random()*names.length)];
+  lastResult.textContent = 'Kisorsolt tanuló: ' + pick;
+  quickDraw.textContent = pick;
+});
+
+clearBtn.addEventListener('click', () => {
+  if(confirm('Biztosan törlöd a névlistát?')){ namesEl.value = ''; lastResult.textContent='Törölve.'; groupsArea.textContent='A csoportok itt jelennek meg.'; quickDraw.textContent='—'; lastGroups=null; }
+});
+
+copyResult.addEventListener('click', () => {
+  navigator.clipboard.writeText(lastResult.textContent || lastToString()).then(()=>alert('Eredmény a vágólapra másolva.'), ()=>alert('A böngésződ nem engedélyezi a másolást.'));
+});
+
+copyGroups.addEventListener('click', () => {
+  if(!lastGroups){ alert('Nincsenek csoportok másoláshoz.'); return; }
+  navigator.clipboard.writeText(groupsToText(lastGroups)).then(()=>alert('Csoportok a vágólapra másolva.'), ()=>alert('A böngésződ nem engedélyezi a másolást.'));
+});
+
+downloadTxt.addEventListener('click', () => {
+  const text = lastResult.textContent || lastToString();
+  const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'eredmeny.txt';
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+});
+
+regenerateBtn.addEventListener('click', () => {
+  if(!lastGroups || !lastSettings){ alert('Nincs előző csoportalakítás újrasorsoláshoz.'); return; }
+  const names = parseNames(namesEl.value);
+  if(!names.length){ alert('Adj meg legalább egy nevet.'); return; }
+  const {groups} = makeGroups(names, lastSettings.k, lastSettings.minSize, lastSettings.balanced);
+  lastGroups = groups;
+  displayGroups(groups);
+  lastResult.textContent = 'Újra sorsolva ('+groups.length+' csoport).';
+});
+
+drawAgain.addEventListener('click', () => {
+  const names = parseNames(namesEl.value);
+  if(!names.length){ alert('Adj meg legalább egy nevet.'); return; }
+  const pick = names[Math.floor(Math.random()*names.length)];
+  quickDraw.textContent = pick;
+  lastResult.textContent = 'Kisorsolt tanuló: ' + pick;
+});
+
+celebrate.addEventListener('click', () => {
+  // egyszerű "animáció" — pillanatnyi színes konfetti-szerű effekt
+  const el = quickDraw;
+  el.style.transition = 'transform 140ms';
+  el.style.transform = 'scale(1.08)';
+  setTimeout(()=>{ el.style.transform='scale(1)'; }, 140);
+});
+
+/* Toggle for balanced */
+balancedBtn.addEventListener('click', () => {
+  balancedBtn.classList.toggle('active');
+  balancedBtn.style.borderStyle = balancedBtn.classList.contains('active') ? 'solid' : 'dashed';
+  balancedBtn.style.color = balancedBtn.classList.contains('active') ? 'var(--accent)' : 'var(--muted)';
+});
+
+/* ----- Csoportképző logika ----- */
+/**
+ * makeGroups(names[], k, minSize, balanced)
+ * - balanced: ha true, előnyben részesíti az egyenletes elosztást
+ * visszatér: {groups: [ [names...] , ... ], settings: {k, minSize, balanced}}
+ */
+function makeGroups(names, k, minSize=0, balanced=false){
+  // Copy + shuffle
+  const pool = shuffleArray([...names]);
+  // Egyszerűbb eset: megadott minSize figyelése:
+  // Ha minSize megadva és túl nagy => figyelmeztetünk, de megpróbáljuk a lehető legjobbat
+  const n = pool.length;
+  if(minSize > 0 && minSize * k > n){
+    // nem lehetséges hogy minden csoport elérje a minSize-t
+    // csökkentjük k-t addig, amíg lehetséges, vagy ebből tájékoztatást adunk
+    // Itt egyszerű megoldás: figyelmeztetés, de létrehozzuk a csoportokat egyenletesen
+    alert('Figyelem: a megadott minimális méret és a csoportszám alapján nem lehet minden csoportot legalább ilyen nagyra. Az elosztás egyenletes lesz a rendelkezésre álló nevekből.');
+  }
+
+  // Kezdeti üres csoportok
+  const groups = Array.from({length: k}, ()=>[]);
+  if(balanced){
+    // Round-robin elosztás: így lesz egyenletesebb
+    for(let i=0;i<n;i++){
+      groups[i % k].push(pool[i]);
+    }
+  } else {
+    // Először kiszámoljuk a csoportok alapméretét, maradékokat elosztjuk balról jobbra
+    const base = Math.floor(n / k);
+    let remainder = n % k;
+    let idx = 0;
+    for(let g=0; g<k; g++){
+      const size = base + (remainder>0 ? 1 : 0);
+      remainder = Math.max(0, remainder-1);
+      for(let t=0;t<size;t++){
+        if(idx < n) groups[g].push(pool[idx++]);
+      }
+    }
+    // ha maradnak (biztonsági), szétosztjuk
+    while(idx < n){
+      for(let g=0; g<k && idx<n; g++){
+        groups[g].push(pool[idx++]);
+      }
+    }
+  }
+
+  // Ha minSize van, megpróbálunk átrakni elemeket, hogy teljesüljön, ha lehetséges
+  if(minSize > 0){
+    // egyszerű kiegyenlítő algoritmus: amíg van túl kicsi csoport és van olyan, amelyik átadhat elemet, mozgatunk
+    let changed = true, guard = 0;
+    while(changed && guard < 500){
+      changed = false; guard++;
+      // csoportrendezés: legkisebb vs legnagyobb
+      groups.sort((a,b)=>a.length-b.length);
+      const smallest = groups[0], largest = groups[groups.length-1];
+      if(smallest.length < minSize && largest.length > minSize){
+        // költöztetünk egy elemet a legnagyobbból a legkisebbe
+        smallest.push(largest.pop());
+        changed = true;
+      } else break;
+    }
+  }
+
+  // eltávolítjuk az üres csoportokat, ha vannak
+  const nonEmpty = groups.filter(g => g.length>0);
+  return {groups: nonEmpty, settings:{k, minSize, balanced}};
+}
+
+/* ----- Megjelenítés ----- */
+function displayGroups(groups){
+  lastGroups = groups;
+  groupsArea.innerHTML = groups.map((g,i) => `
+    <div class="group" aria-label="Csoport ${i+1}">
+      <h3>Csoport ${i+1} — (${g.length} fő)</h3>
+      <div style="font-family:monospace;white-space:pre-wrap">${g.map((s,j)=> (j+1)+'. '+s).join('\\n')}</div>
+    </div>
+  `).join('');
+}
+function groupsToText(groups){
+  return groups.map((g,i)=> `Csoport ${i+1} (${g.length}):\\n` + g.map((s,j)=> '  ' + (j+1) + '. ' + s).join('\\n')).join('\\n\\n');
+}
+function lastToString(){
+  return lastGroups ? groupsToText(lastGroups) : (lastResult.textContent || '');
+}
+
+/* ----- Init: példa kitöltés (opcionális) ----- */
+if(!namesEl.value.trim()){
+  namesEl.value = [
+    "Kovács Anna","Szabó Péter","Nagy Júlia","Tóth Balázs","Horváth Éva",
+    "Molnár Gábor","Farkas Dóra","Kiss László","Papp Márton"
+  ].join('\\n');
+}
+
+</script>
+</body>
+</html>
